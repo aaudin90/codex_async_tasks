@@ -1,0 +1,70 @@
+name: Build and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Validate release tag
+        if: github.ref_type == 'tag'
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Test the service
+        run: make test
+      - name: Test the registration script
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r scripts/requirements.txt
+          .venv/bin/python -m unittest discover -s tests
+      - name: Cross-compile Linux and macOS binaries
+        run: make -j2 release
+      - name: Verify checksums
+        working-directory: bin
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: binaries
+          if-no-files-found: error
+          path: |
+            bin/codex-async-tasks-linux-*
+            bin/codex-async-tasks-darwin-*
+            bin/SHA256SUMS
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: binaries
+          path: dist
+      - name: Publish verified binaries
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Codex Async Tasks $GITHUB_REF_NAME" \
+            --notes "Standalone MCP server for Codex. Download the binary for your operating system and architecture, verify it against SHA256SUMS, then follow SETUP.md in the tagged source." \
+            codex-async-tasks-{linux,darwin}-{amd64,arm64} SHA256SUMS
