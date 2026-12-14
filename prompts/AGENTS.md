@@ -1,4 +1,8 @@
 <!-- codex-async-tasks:begin -->
+## Codex launcher
+
+Before installing, updating or testing this MCP server or invoking the Codex CLI, ask the user explicitly whether a wrapper or proxy is required and which command to use. Reuse an explicit answer for this machine in the current conversation. If a wrapper is required, never run the raw CLI, even for diagnostics. Stop if the approved wrapper is missing. This check does not apply to ordinary job calls on an already configured server.
+
 ## Background operations and timers
 
 - Use the `codex_async_tasks` MCP server for any authorized non-interactive Bash command, including deliberate waits, timers and commands of any duration. Prefer it for work expected to take more than five seconds. Use it whenever the user requests background execution or wants to keep chatting during a wait.

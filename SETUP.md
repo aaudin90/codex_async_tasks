@@ -2,11 +2,20 @@
 
 This is a setup prompt for an agent or a human operator. Work from a trusted checkout of the selected version. Install only on explicit request. Preserve unrelated Codex settings, other MCP servers, authentication, permissions and shell profiles. Never print the entire configuration or environment.
 
+## Required launch check
+
+Before installing or updating the server, launching Codex, or running an App Server integration test, explicitly ask the user:
+
+> Do you use a wrapper command, alias, shell function or proxy to launch Codex? Which exact command should I use on this machine?
+
+Wait for an explicit answer unless the user has already answered for this machine in the current conversation. Never infer permission to run the raw Codex CLI from PATH or a successful version check. If a wrapper is required, use it for every CLI call, including diagnostics and tests. Stop if it is unavailable. Never fall back to direct execution.
+
 ## 1. Check the target
 
 - Confirm the active Codex home and instruction file against the [MCP guide](https://developers.openai.com/codex/mcp/) and [AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md/). Check for overrides, managed blocks and existing registrations.
 - Run `uname -sm` and check for `/bin/bash`. The server needs a Codex CLI with `app-server --stdio`, per-call thread metadata and the experimental thread queue API. The integration test has been exercised with Codex CLI 0.177.4.
-- By default the server launches `codex` from PATH. Set `CODEX_ASYNC_TASKS_CLI` in the parent environment to an absolute executable path when a different CLI or launcher is required. It must pass through arguments, stdio, `CODEX_HOME` and `CODEX_SQLITE_HOME`. Shell aliases and functions are not executables. Both Codex processes must see the same home and SQLite directory.
+- The default executable is `codex` on PATH. Only use that default if the user confirms direct execution. For an executable wrapper, set `CODEX_ASYNC_TASKS_CLI` to its absolute path. For a shell function or alias, create a private executable launcher that calls the exact approved wrapper in a non-interactive shell. Check that the wrapper is available and exit on failure. Preserve arguments, stdio, `CODEX_HOME` and `CODEX_SQLITE_HOME`. Keep machine-specific settings outside this repository.
+- When a wrapper is required, set `CODEX_ASYNC_TASKS_CLI` in the environment of the parent Codex process before registering the server. Alternatively, configure the explicit MCP environment below before starting any new session. Also set the variable for tests run from the terminal. The registration script only forwards variable names. Running the server without the variable would select the default executable.
 - Check for free space and a private `output-logs` directory in that home. The server creates it with mode 0700. Keep existing user logs.
 
 ## 2. Choose a binary
@@ -54,13 +63,20 @@ command = "/absolute/path/to/.codex/bin/codex-async-tasks"
 env_vars = ["CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_ASYNC_TASKS_CLI"]
 ```
 
+For a required wrapper, pin the approved path in the same configuration before starting the server. Do not set a conflicting value in the parent process.
+
+```toml
+[mcp_servers.codex_async_tasks.env]
+CODEX_ASYNC_TASKS_CLI = "/absolute/path/to/approved-launcher"
+```
+
 ## 4. Install the agent instructions
 
 Read [prompts/AGENTS.md](prompts/AGENTS.md) from the same checkout. Preview its insertion into the effective user-level instructions. Copy the complete marked block once, outside any block owned by another installer. On upgrade replace only the section between the matching markers, including the markers. Preserve unrelated instructions. Resolve conflicting timer or blocking-wait instructions with the user. A link alone does not load the policy into Codex. If the user only requested the binary, leave the instructions untouched.
 
 ## 5. Verify and roll back
 
-Check `codex mcp get codex_async_tasks` without exposing sensitive settings. Open a fresh session and verify `start_job`, `list_active_jobs`, `get_job`, `latest_job`, `get_job_logs` and `cancel_job`. For an authorized end-to-end test, use a disposable profile and the local test provider:
+Use the confirmed launch command with `mcp get codex_async_tasks` without exposing sensitive settings. Open a fresh session and verify `start_job`, `list_active_jobs`, `get_job`, `latest_job`, `get_job_logs` and `cancel_job`. For an authorized end-to-end test, use a disposable profile and the local test provider:
 
 ```sh
 ASYNC_TASKS_TEST_BINARY="$home/bin/codex-async-tasks" go test -race -count=1 ./internal/appserver
