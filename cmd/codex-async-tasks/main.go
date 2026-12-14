@@ -29,10 +29,12 @@ func main() {
 }
 
 func runServer() error {
+	var launcher appserver.Launcher
+	flag.Func("codex-zsh-function", "use this zsh function to launch Codex", launcher.SetZshFunction)
 	timeout := flag.Duration("timeout", time.Hour, "command time limit")
 	flag.Parse()
 	if flag.NArg() != 0 || *timeout <= 0 {
-		return errors.New("usage: codex-async-tasks [-timeout 1h]")
+		return errors.New("usage: codex-async-tasks [-timeout 1h] [--codex-zsh-function NAME]")
 	}
 
 	logs, err := openJobLogs()
@@ -42,7 +44,7 @@ func runServer() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	runner := command.Runner{Timeout: *timeout}
 	sources := jobs.JobSources{Logs: logs, Now: time.Now, DrawID: entropy.DrawJobID}
-	useCase := jobs.NewJobUseCase(ctx, runner, appserver.Client{NewServer: appserver.NewServer}, sources)
+	useCase := jobs.NewJobUseCase(ctx, runner, appserver.Client{NewServer: launcher.NewServer}, sources)
 	controller := endpoint.Controller{JobUseCase: useCase}
 	err = controller.Server().Run(ctx, &mcp.StdioTransport{})
 	stop()

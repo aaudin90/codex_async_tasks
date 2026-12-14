@@ -5,6 +5,7 @@ import errno
 import fcntl
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 import tempfile
@@ -27,7 +28,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Write the registration after previewing it.")
     parser.add_argument("--codex-home", type=Path, default=Path(os.getenv("CODEX_HOME") or "~/.codex"))
+    parser.add_argument("--codex-zsh-function", metavar="NAME")
     args = parser.parse_args()
+    if args.codex_zsh_function is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", args.codex_zsh_function):
+        parser.error("Expected a zsh function name")
     home = Path(os.path.abspath(args.codex_home.expanduser()))
     binary = home / "bin" / "codex-async-tasks"
     reject_symlinks(home, binary.parent, binary)
@@ -35,6 +39,8 @@ def main():
     config = home / "config.toml"
     original = read_config(config)
     registration = {"command": str(binary), "env_vars": list(ENV_VARS)}
+    if args.codex_zsh_function:
+        registration["args"] = ["--codex-zsh-function", args.codex_zsh_function]
     updated, block = prepare_registration(original or b"", registration)
     if block:
         print(config)
@@ -102,7 +108,11 @@ def validate_registration(server, registration):
     if not isinstance(names, list) or not all(name in names for name in ENV_VARS):
         raise Conflict(f"Review env_vars for mcp_servers.{SERVER_NAME} before registering")
     arguments = server.get("args", [])
-    if arguments != [] and not valid_timeout(arguments):
+    expected = registration.get("args", [])
+    if not isinstance(arguments, list) or arguments[:len(expected)] != expected:
+        raise Conflict("Review the configured Codex launcher before registering")
+    remaining = arguments[len(expected):]
+    if remaining and not valid_timeout(remaining):
         raise Conflict(f"Review args for mcp_servers.{SERVER_NAME} before registering")
 
 

@@ -10,12 +10,8 @@ import (
 	"syscall"
 )
 
-func NewServer(ctx context.Context) *exec.Cmd {
-	executable := os.Getenv("CODEX_ASYNC_TASKS_CLI")
-	if executable == "" {
-		executable = "codex"
-	}
-	cmd := exec.CommandContext(ctx, executable, "app-server", "--stdio")
+func serverCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, executable, append(args, "app-server", "--stdio")...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)

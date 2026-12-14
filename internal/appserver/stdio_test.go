@@ -19,13 +19,14 @@ func TestStdio_TwoThreads_WakesIdleOrigin(t *testing.T) {
 	defer cancel()
 	pipe, gate := openGate(t)
 	provider := startTestProvider(t)
-	config := testConfig(provider.URL, binary, pipe)
+	launcher := testLauncher(t)
+	config := launcher.testConfig(provider.URL, binary, pipe)
 
 	params := map[string]any{
 		"cwd":           filepath.Dir(pipe),
 		"modelProvider": "testlocal", "config": config, "approvalPolicy": "never",
 	}
-	if err := runSession(NewServer(ctx), func(s *session) error {
+	if err := runSession(launcher.NewServer(ctx), func(s *session) error {
 		return s.checkIdleWake(params, gate)
 	}); err != nil {
 		t.Fatal(err)
@@ -64,12 +65,16 @@ func (s *session) checkIdleWake(params map[string]any, gate *os.File) error {
 	return err
 }
 
-func testConfig(url, binary, pipe string) map[string]any {
+func (l Launcher) testConfig(url, binary, pipe string) map[string]any {
+	args := []string{}
+	if l.function != "" {
+		args = []string{"--codex-zsh-function", l.function}
+	}
 	return map[string]any{
 		"model_providers.testlocal": map[string]any{"name": "testlocal", "base_url": url + "/v1", "wire_api": "responses",
 			"request_max_retries": 0, "stream_max_retries": 0},
 		"mcp_servers.codex_async_tasks": map[string]any{
-			"command": binary, "required": true, "cwd": filepath.Dir(binary),
+			"args": args, "command": binary, "required": true, "cwd": filepath.Dir(binary),
 			"env_vars": []string{"ASYNC_TASKS_TEST_MARKER", "CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_ASYNC_TASKS_CLI"},
 			"env":      map[string]string{"ASYNC_TASKS_GATE": pipe}},
 	}

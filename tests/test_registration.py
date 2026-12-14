@@ -114,6 +114,18 @@ class RegistrationTests(unittest.TestCase):
         self.config.write_text(installed + 'args = ["--timeout", "1h"]\n')
         self.assertEqual(self.register("--apply").stdout.strip(), "No changes.")
 
+    def test_wrapper_registration_requires_the_same_function_on_reinstall(self):
+        options = ("--codex-zsh-function", "approved-wrapper", "--apply")
+        self.assertNotEqual(self.register("--codex-zsh-function", "bad;name", "--apply").returncode, 0)
+        self.assertFalse(self.config.exists())
+        self.assertEqual(self.register(*options).returncode, 0)
+        installed = self.config.read_bytes()
+        server = tomllib.loads(installed.decode())["mcp_servers"][SECTION]
+        self.assertEqual(server["args"], list(options[:2]))
+        self.assertEqual(self.register(*options).stdout.strip(), "No changes.")
+        self.assertNotEqual(self.register("--codex-zsh-function", "other", "--apply").returncode, 0)
+        self.assertEqual(self.config.read_bytes(), installed)
+
     def test_inline_server_table_preserves_other_servers(self):
         self.config.write_text('mcp_servers = { other = { command = "private-fixture" } }\n')
         result = self.register("--apply")

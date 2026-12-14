@@ -11,7 +11,7 @@ import (
 
 func TestReadDirectory_UnknownThread_RejectsRequest(t *testing.T) {
 	configureHome(t)
-	client := Client{NewServer: NewServer}
+	client := Client{NewServer: testLauncher(t).NewServer}
 	if _, err := client.ReadDirectory(t.Context(), uuid.NewString()); err == nil {
 		t.Fatal("accepted an unknown thread")
 	}
@@ -78,4 +78,15 @@ func (s *session) expectTurn(origin string) error {
 		}
 		return nil
 	}
+}
+
+func testLauncher(t *testing.T) Launcher {
+	t.Helper()
+	var launcher Launcher
+	if name, ok := os.LookupEnv("ASYNC_TASKS_TEST_ZSH_FUNCTION"); ok {
+		if err := launcher.SetZshFunction(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return launcher
 }

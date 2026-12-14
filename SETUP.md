@@ -14,11 +14,13 @@ Wait for an explicit answer unless the user has already answered for this machin
 
 - Confirm the active Codex home and instruction file against the [MCP guide](https://developers.openai.com/codex/mcp/) and [AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md/). Check for overrides, managed blocks and existing registrations.
 - Run `uname -sm` and check for `/bin/bash`. The server needs a Codex CLI with `app-server --stdio`, per-call thread metadata and the experimental thread queue API. The integration test has been exercised with Codex CLI 0.177.4.
-- The default executable is `codex` on PATH. Only use that default if the user confirms direct execution. For an executable wrapper, set `CODEX_ASYNC_TASKS_CLI` to its absolute path. For a shell function or alias, create a private executable launcher that calls the exact approved wrapper in a non-interactive shell. Check that the wrapper is available and exit on failure. Preserve arguments, stdio, `CODEX_HOME` and `CODEX_SQLITE_HOME`. Keep machine-specific settings outside this repository.
-- When a wrapper is required, set `CODEX_ASYNC_TASKS_CLI` in the environment of the parent Codex process before registering the server. Alternatively, configure the explicit MCP environment below before starting any new session. Also set the variable for tests run from the terminal. The registration script only forwards variable names. Running the server without the variable would select the default executable.
+- For a zsh function, verify it is available in non-interactive `/bin/zsh`. Set `wrapper_args=(--codex-zsh-function approved-wrapper)` and `export ASYNC_TASKS_TEST_ZSH_FUNCTION=approved-wrapper` in the setup shell, replacing the example name with the confirmed function. Use Bash or zsh for the commands below. The flag takes precedence over `CODEX_ASYNC_TASKS_CLI`. A missing function fails the launch. Never pass shell code or credentials. No launcher file is needed.
+- For a confirmed direct launch or an executable wrapper, set `wrapper_args=()` and leave `ASYNC_TASKS_TEST_ZSH_FUNCTION` unset. The default executable is `codex`. For an executable wrapper set `CODEX_ASYNC_TASKS_CLI` to its absolute path for both the parent Codex process and tests before registration. Stop if the approved command cannot be used.
 - Check for free space and a private `output-logs` directory in that home. The server creates it with mode 0700. Keep existing user logs.
 
 ## 2. Choose a binary
+
+The zsh function flag requires a build from this checkout or a release that lists it in `--help`. Version `v0.1.0` lacks this flag. Build from source when needed.
 
 For a [release](https://github.com/aaudin90/codex_async_tasks/releases), download the matching asset and `SHA256SUMS` from the same tag to a new directory. Use `linux` on Linux or `darwin` on macOS. Use `amd64` for x86_64 and `arm64` for arm64 or aarch64. Compare the output of `shasum -a 256 <asset>` with the exact filename in the manifest. Stop on mismatch. Set `binary` to the verified path. Release assets are raw executables. They are not notarized. Follow local security policies or build from source.
 
@@ -42,7 +44,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r scripts/requirements.txt
 file "$binary"
 shasum -a 256 "$binary"
-.venv/bin/python scripts/register_codex_async_tasks.py --codex-home "$home"
+.venv/bin/python scripts/register_codex_async_tasks.py --codex-home "$home" "${wrapper_args[@]}"
 ```
 
 Show the registration preview, destination and checksum. Check existing binaries before replacing them. Stop on a configuration conflict, unknown executable or symlink. For an upgrade, keep a private backup of the previous binary. Skip replacement when hashes match. For an approved install:
@@ -51,8 +53,8 @@ Show the registration preview, destination and checksum. Check existing binaries
 mkdir -p "$home/bin"
 staged="$(mktemp "$home/bin/.codex-async-tasks.XXXXXXXX")"
 install -m 700 "$binary" "$staged" && mv "$staged" "$home/bin/codex-async-tasks"
-.venv/bin/python scripts/register_codex_async_tasks.py --codex-home "$home" --apply
-.venv/bin/python scripts/register_codex_async_tasks.py --codex-home "$home"
+.venv/bin/python scripts/register_codex_async_tasks.py --codex-home "$home" "${wrapper_args[@]}" --apply
+.venv/bin/python scripts/register_codex_async_tasks.py --codex-home "$home" "${wrapper_args[@]}"
 ```
 
 Expect `No changes.` on the final preview. Record the backup path printed for an existing configuration. The equivalent server entry in `$CODEX_HOME/config.toml` is:
@@ -63,11 +65,10 @@ command = "/absolute/path/to/.codex/bin/codex-async-tasks"
 env_vars = ["CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_ASYNC_TASKS_CLI"]
 ```
 
-For a required wrapper, pin the approved path in the same configuration before starting the server. Do not set a conflicting value in the parent process.
+For a zsh function the registration also includes this line inside `[mcp_servers.codex_async_tasks]`. Keep the same flag on subsequent previews. Put any optional timeout after the function name.
 
 ```toml
-[mcp_servers.codex_async_tasks.env]
-CODEX_ASYNC_TASKS_CLI = "/absolute/path/to/approved-launcher"
+args = ["--codex-zsh-function", "approved-wrapper"]
 ```
 
 ## 4. Install the agent instructions

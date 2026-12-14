@@ -10,7 +10,7 @@ Before installing or updating the server, launching Codex, or running an App Ser
 
 Wait for an explicit answer unless the user has already answered for this machine in the current conversation. Never infer permission to run the raw Codex CLI from PATH or a successful version check. If a wrapper is required, use it for every CLI call, including diagnostics and tests. Stop if it is unavailable. Never fall back to direct execution.
 
-Follow [SETUP.md](SETUP.md) to configure the launcher before enabling MCP.
+For an approved zsh function, pass `--codex-zsh-function NAME` at MCP startup and set `ASYNC_TASKS_TEST_ZSH_FUNCTION` for integration tests. Do not create a launcher file. Follow [SETUP.md](SETUP.md) to configure the launcher before enabling MCP.
 
 ## Development
 
