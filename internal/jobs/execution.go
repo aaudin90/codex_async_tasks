@@ -10,7 +10,7 @@ type execution struct {
 	thread      string
 	job         Job
 	stop        context.CancelFunc
-	log         LogFile
+	log         JobLog
 	completedAt time.Time
 }
 

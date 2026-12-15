@@ -41,14 +41,24 @@ func runServer() error {
 	if err != nil {
 		return errors.New("could not open Codex output-logs directory")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	runner := command.Runner{Timeout: *timeout}
+	return serveJobs(launcher, *timeout, logs)
+}
+
+func serveJobs(launcher appserver.Launcher, timeout time.Duration, logs *logfiles.Store) error {
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	runner := command.Runner{Timeout: timeout}
 	sources := jobs.JobSources{Logs: logs, Now: time.Now, DrawID: entropy.DrawJobID}
 	useCase := jobs.NewJobUseCase(ctx, runner, appserver.Client{NewServer: launcher.NewServer}, sources)
 	controller := endpoint.Controller{JobUseCase: useCase}
-	err = controller.Server().Run(ctx, &mcp.StdioTransport{})
-	stop()
+	err := controller.Server().Run(signals, &mcp.StdioTransport{})
+	checkpointErr := useCase.Checkpoint()
+	cancel()
 	useCase.Close()
+	if checkpointErr != nil {
+		return errors.New("could not save active jobs")
+	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return errors.New("MCP transport failed")
 	}

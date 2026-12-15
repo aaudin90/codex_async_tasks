@@ -1,13 +1,16 @@
 package jobs
 
-import "time"
+import (
+	"os"
+	"time"
+)
 
 type fixtureLog struct {
 	occupied string
 	onCreate func()
 }
 
-func (f fixtureLog) Create(id string) (LogFile, error) {
+func (f fixtureLog) Create(id string) (JobLog, error) {
 	if f.onCreate != nil {
 		f.onCreate()
 	}
@@ -17,7 +20,9 @@ func (f fixtureLog) Create(id string) (LogFile, error) {
 	return f, nil
 }
 
-func (fixtureLog) Prune(time.Time) error       { return nil }
-func (fixtureLog) Append([]byte, []byte) error { return nil }
-func (fixtureLog) Tail() (string, bool, error) { return "first\nlast\n", false, nil }
-func (fixtureLog) Close() error                { return nil }
+func (fixtureLog) Save(string, Job) error                       { return nil }
+func (fixtureLog) Restore(string, string) (Job, LogFile, error) { return Job{}, nil, os.ErrNotExist }
+func (fixtureLog) Prune(time.Time) error                        { return nil }
+func (fixtureLog) Append([]byte, []byte) error                  { return nil }
+func (fixtureLog) Tail() (string, bool, error)                  { return "first\nlast\n", false, nil }
+func (fixtureLog) Close() error                                 { return nil }

@@ -26,6 +26,11 @@ func (r jobRegistry) register(ctx context.Context, entry *execution, now time.Ti
 	if err != nil {
 		return err
 	}
+	reservation := Job{ID: id, Delivery: Unconfirmed, Result: Result{State: Unknown, ExitCode: -1}}
+	if err := log.Save(entry.thread, reservation); err != nil {
+		_ = log.Close()
+		return errors.New("could not bind job log to thread")
+	}
 	if err := ctx.Err(); err != nil {
 		if closeErr := log.Close(); closeErr != nil {
 			return errors.New("failed to close canceled reservation")
@@ -51,7 +56,7 @@ func (r jobRegistry) prune(cutoff time.Time) {
 	}
 }
 
-func (r jobRegistry) allocateID(logs LogStore) (string, LogFile, error) {
+func (r jobRegistry) allocateID(logs LogStore) (string, JobLog, error) {
 	// Bound retries because registration holds the lock shared by all threads.
 	for range 32 {
 		id := fmt.Sprintf("%08x", r.drawID())

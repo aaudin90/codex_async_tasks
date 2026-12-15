@@ -3,6 +3,7 @@ package jobs
 type State string
 
 const (
+	Unknown   State = "unknown"
 	Running   State = "running"
 	Canceling State = "canceling"
 	Canceled  State = "canceled"

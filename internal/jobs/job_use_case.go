@@ -78,13 +78,19 @@ func (u *JobUseCase) completeJob(ctx context.Context, command Command, entry *ex
 	job := entry.finish(result, u.now())
 	u.mutex.Unlock()
 
-	// Canceling Bash must not cancel the final notification.
-	delivery := Unconfirmed
+	// A crash during notification leaves the receipt unknown.
+	job.Delivery = Unconfirmed
+	if err := entry.log.Save(entry.thread, job); err != nil {
+		job.Result.LogError = true
+	}
 	if u.lifetime.Err() == nil && u.callback.EnqueueResult(u.lifetime, entry.thread, job) == nil {
-		delivery = Accepted
+		job.Delivery = Accepted
+		if err := entry.log.Save(entry.thread, job); err != nil {
+			job.Result.LogError = true
+		}
 	}
 	u.mutex.Lock()
-	entry.job.Delivery = delivery
+	entry.job = job
 	u.mutex.Unlock()
 }
 
@@ -99,13 +105,29 @@ func (u *JobUseCase) Latest(thread string) (Job, error) {
 }
 
 func (u *JobUseCase) Get(thread, id string) (Job, error) {
+	job, _, err := u.lookup(thread, id)
+	return job, err
+}
+
+func (u *JobUseCase) lookup(thread, id string) (Job, LogFile, error) {
 	u.mutex.Lock()
-	defer u.mutex.Unlock()
 	entry, err := u.registry.find(thread, id)
-	if err != nil {
-		return Job{}, err
+	if err != nil && u.registry.byID[id] != nil {
+		u.mutex.Unlock()
+		return Job{}, nil, err
 	}
-	return entry.job, nil
+	if err == nil {
+		job, log := entry.job, entry.log
+		u.mutex.Unlock()
+		return job, log, nil
+	}
+	u.mutex.Unlock()
+
+	job, log, restoreErr := u.logs.Restore(thread, id)
+	if restoreErr != nil {
+		return Job{}, nil, err
+	}
+	return job, log, nil
 }
 
 func (u *JobUseCase) Active(thread string) []JobStatus {
@@ -132,21 +154,36 @@ func (u *JobUseCase) Cancel(thread, id string) (JobStatus, error) {
 }
 
 func (u *JobUseCase) Logs(thread, id string, limit LogLimit) (LogSnapshot, error) {
-	u.mutex.Lock()
-	entry, err := u.registry.find(thread, id)
+	job, log, err := u.lookup(thread, id)
 	if err != nil {
-		u.mutex.Unlock()
 		return LogSnapshot{}, err
 	}
-	log, state := entry.log, entry.job.Result.State
-	u.mutex.Unlock()
 
 	text, truncated, err := log.Tail()
 	if err != nil {
 		return LogSnapshot{}, errors.New("could not read job log")
 	}
 	tail := limit.tail(text)
-	return LogSnapshot{JobID: id, State: state, Output: tail, Truncated: truncated || len(tail) < len(text)}, nil
+	return LogSnapshot{
+		JobID: id, State: job.Result.State, Output: tail, Truncated: truncated || len(tail) < len(text),
+	}, nil
+}
+
+func (u *JobUseCase) Checkpoint() error {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.closed = true
+	var failure error
+	for _, entry := range u.registry.byID {
+		if !entry.completedAt.IsZero() {
+			continue
+		}
+		snapshot := entry.job
+		snapshot.Result.State = Canceled
+		snapshot.Delivery = Unconfirmed
+		failure = errors.Join(failure, entry.log.Save(entry.thread, snapshot))
+	}
+	return failure
 }
 
 func (u *JobUseCase) Close() {
