@@ -10,7 +10,7 @@ import (
 	"github.com/aaudin90/codex_async_tasks/internal/jobs"
 )
 
-const outputLimit = 16 * 1024
+const outputLimit = jobs.OutputLimit
 
 var errLogWrite = errors.New("failed to write command log")
 

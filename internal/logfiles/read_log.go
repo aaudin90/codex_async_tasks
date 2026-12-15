@@ -12,20 +12,29 @@ import (
 const tailSize = 64 * 1024
 
 func (file *logFile) readClosedTail() (string, bool, error) {
-	directory, err := file.store.openDirectory()
-	if err != nil {
-		return "", false, err
-	}
-	defer func() { _ = directory.Close() }()
-	reader, err := openFile(directory, file.name, unix.O_RDONLY|unix.O_NONBLOCK)
+	reader, err := file.store.openLockedLog(file.name, file.closedInfo)
 	if err != nil {
 		return "", false, err
 	}
 	defer func() { _ = reader.Close() }()
-	if err := lockClosedLog(directory, reader, file.closedInfo); err != nil {
-		return "", false, err
-	}
 	return readTail(reader)
+}
+
+func (store *Store) openLockedLog(name string, expected os.FileInfo) (*os.File, error) {
+	directory, err := store.openDirectory()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = directory.Close() }()
+	reader, err := openFile(directory, name, unix.O_RDWR|unix.O_NONBLOCK)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockClosedLog(directory, reader, expected); err != nil {
+		_ = reader.Close()
+		return nil, err
+	}
+	return reader, nil
 }
 
 func lockClosedLog(directory, reader *os.File, expected os.FileInfo) error {
@@ -36,8 +45,8 @@ func lockClosedLog(directory, reader *os.File, expected os.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	if info.Mode() != 0o600 || !os.SameFile(expected, info) || info.Size() != expected.Size() ||
-		!info.ModTime().Equal(expected.ModTime()) {
+	if info.Mode() != 0o600 || expected != nil && (!os.SameFile(expected, info) || info.Size() != expected.Size() ||
+		!info.ModTime().Equal(expected.ModTime())) {
 		return errors.New("log file changed")
 	}
 	return verifyLogPath(directory, reader)

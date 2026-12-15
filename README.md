@@ -10,6 +10,8 @@ After installation, open a new Codex session and ask:
 
 > Use Codex Async Tasks to run a five-minute timer. Give me the job ID immediately, let me keep chatting and report when it finishes.
 
+Prefer background execution for commands expected to take more than 15 seconds. Use the standard terminal for shorter commands unless a timer or background execution is requested.
+
 The MCP call is `start_job({"command":"sleep 300"})`. The server returns an eight-digit hexadecimal ID immediately after accepting the job. The command runs in the foreground of its own process group. No polling or helper agent is needed.
 
 ## Tools
@@ -25,7 +27,7 @@ The MCP call is `start_job({"command":"sleep 300"})`. The server returns an eigh
 
 Use the `id` from `start_job` as `job_id`. For logs, choose a positive `lines` or `chars` count (Unicode code points). The default is 50 lines. Check `truncated` and `result.logError` for incomplete output.
 
-States are `running`, `canceling`, `finished`, `failed`, `timed_out` and `canceled`. An exit code of `-1` means there is no normal exit code. Cancellation is asynchronous. A job may finish before the cancellation takes effect. Check its final state by ID.
+States are `running`, `canceling`, `finished`, `failed`, `timed_out`, `canceled` and `unknown`. An exit code of `-1` means there is no normal exit code. Cancellation is asynchronous. A job may finish before the cancellation takes effect. Check its final state by ID.
 
 ## How delivery works
 
@@ -40,14 +42,14 @@ The stdio server reads the caller's trusted `_meta.threadId`. It uses `thread/re
 
 After the command exits, a short-lived Codex App Server queues a message with the job ID, state and exit code. It does not include the command or its output. A separate UUID identifies the queue submission. Delivery moves from `pending` to `accepted` or `unconfirmed`. Acceptance confirms a queue receipt. It does not guarantee the model has processed the message. Check `get_job` if delivery is unconfirmed. The service does not retry an ambiguous submission.
 
-Codex checks the external queue periodically. A busy thread can process the notification later and an unloaded thread may need to be reopened. A queued message can start a new model turn and consume tokens. Use saved, non-archived, top-level threads. Keep the MCP connection open. Restarting the server stops active jobs and clears in-memory ownership and results.
+Codex checks the external queue periodically. A busy thread can process the notification later and an unloaded thread may need to be reopened. A queued message can start a new model turn and consume tokens. Use saved, non-archived, top-level threads. Keep the MCP connection open. On SIGTERM, interrupt or transport shutdown, the server flushes active logs before canceling command groups. It waits for their final results. After restart, use `get_job` or `get_job_logs` with the original ID in the same thread. Active lists, cancellation and `latest_job` are local to the running server.
 
 ## Storage and security
 
 - Use only with trusted local clients and commands. This server runs with the operating system permissions of its own process. It adds no sandbox. Do not expose it to a network. The thread ID is routing metadata, not authentication.
 - The default timeout is one hour. Set `args = ["-timeout", "15m"]` in the server section to change it. Use foreground commands. Processes that leave the original group may survive cancellation.
 - Each job reserves `$CODEX_HOME/output-logs/<id>.log` using exclusive creation. The default directory is `~/.codex/output-logs`. Permissions are `0700` for the directory and `0600` for files. IDs come from `crypto/rand`. A collision triggers another draw, up to 32 attempts.
-- The server writes 4096-byte blocks, flushing the remainder before reads and on completion. A crash can lose buffered output. A new job prunes completed files older than 72 hours. File locks protect active jobs across instances using the same home. There is no size quota. Files survive restart. Only the owning process can serve a job over MCP.
+- The server writes 4096-byte blocks, flushing the remainder before reads and on completion. A crash can lose buffered output. A new job prunes completed files older than 72 hours. File locks protect active jobs across instances using the same home. There is no size quota. Recovery requires extended attributes on the log filesystem. The private log carries a versioned attribute with the thread hash, job ID, state, exit code and delivery status. A shutdown snapshot reports `canceled`, exit code `-1` and `unconfirmed` until replaced by the final result. Any local thread with the ID can read a legacy log without this attribute. Stripping the attribute has the same effect. Invalid attributes are rejected. Legacy logs and jobs interrupted before a snapshot return `unknown`, exit code `-1` and `unconfirmed`.
 - Exact values of recognized sensitive environment variables are masked before storage. Examples include `TOKEN`, `PASSWORD`, `SECRET`, `API_KEY` and `DATABASE_URL`. Inline secrets, transformed values and arbitrary program output can still appear in logs or chat history. Avoid sensitive commands.
 
 ## Development and releases

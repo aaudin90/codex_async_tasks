@@ -1,5 +1,7 @@
 package jobs
 
+const OutputLimit = 16 * 1024
+
 type Result struct {
 	LogError  bool   `json:"logError,omitempty"`
 	State     State  `json:"state"`

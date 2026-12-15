@@ -21,6 +21,8 @@ type toolSession struct {
 	thread    string
 	directory string
 	completed chan jobs.Job
+	useCase   *jobs.JobUseCase
+	cancel    context.CancelFunc
 }
 
 func newToolSession(t *testing.T) *toolSession {
@@ -45,6 +47,7 @@ func connectTools(t *testing.T, directory string, drawID func() uint32) *toolSes
 	}
 	sources := jobs.JobSources{Logs: logs, Now: time.Now, DrawID: drawID}
 	useCase := jobs.NewJobUseCase(ctx, command.Runner{Timeout: time.Minute}, session, sources)
+	session.useCase, session.cancel = useCase, cancel
 	t.Cleanup(func() { cancel(); useCase.Close() })
 	session.client = connectClient(t, ctx, Controller{JobUseCase: useCase}.Server())
 	return session

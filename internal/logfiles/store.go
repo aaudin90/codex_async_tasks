@@ -41,7 +41,7 @@ func Open(directory string) (*Store, error) {
 	return &Store{path: directory, identity: identity}, nil
 }
 
-func (store *Store) Create(id string) (jobs.LogFile, error) {
+func (store *Store) Create(id string) (jobs.JobLog, error) {
 	if !jobIDPattern.MatchString(id) {
 		return nil, errors.New("invalid job ID")
 	}

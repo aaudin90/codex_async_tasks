@@ -57,7 +57,7 @@ func openTestStore(t *testing.T) (*Store, string) {
 	return store, path
 }
 
-func createTestLog(t *testing.T, store *Store, id string) jobs.LogFile {
+func createTestLog(t *testing.T, store *Store, id string) jobs.JobLog {
 	t.Helper()
 	log, err := store.Create(id)
 	if err != nil {
