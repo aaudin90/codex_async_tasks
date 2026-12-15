@@ -28,8 +28,7 @@ func startTestProvider(t *testing.T) *httptest.Server {
 			id := checkCallback(t, r)
 			writeToolRequest(w, "get_job", fmt.Sprintf(`{"job_id":%q}`, id), "job2")
 		default:
-			_, _ = fmt.Fprint(w, `data: {"type":"response.output_item.done","item":{"type":"message","role":"assistant",`+
-				`"id":"test","content":[{"type":"output_text","text":"ack"}]}}`+"\n\n")
+			writeAcknowledgment(w)
 		}
 		_, _ = fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r%d\"}}\n\n", index)
 	}))
@@ -63,4 +62,9 @@ func checkCallback(t *testing.T, r *http.Request) string {
 		return ""
 	}
 	return string(match[1])
+}
+
+func writeAcknowledgment(w http.ResponseWriter) {
+	_, _ = fmt.Fprint(w, `data: {"type":"response.output_item.done","item":{"type":"message","role":"assistant",`+
+		`"id":"test","content":[{"type":"output_text","text":"ack"}]}}`+"\n\n")
 }

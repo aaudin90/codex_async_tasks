@@ -8,7 +8,6 @@ import (
 	"io"
 
 	"github.com/aaudin90/codex_async_tasks/internal/buildinfo"
-	"github.com/aaudin90/codex_async_tasks/internal/jobs"
 )
 
 type session struct {
@@ -40,6 +39,9 @@ func (s *session) request(method string, params map[string]any) (json.RawMessage
 		}
 		if response["method"] != nil || string(response["id"]) != fmt.Sprint(s.sequence) {
 			continue
+		}
+		if method == "thread/queue/update" && missingSubmission(response["error"], params) {
+			return nil, errSubmissionGone
 		}
 		if response["error"] != nil || response["result"] == nil || string(response["result"]) == "null" {
 			return nil, errors.New("codex rejected " + method)
@@ -76,27 +78,4 @@ func (s *session) readThread(thread string) (threadInfo, error) {
 		return threadInfo{}, err
 	}
 	return info, nil
-}
-
-func (s *session) enqueueResult(thread string, job jobs.Job, messageID string) error {
-	text := fmt.Sprintf("Background job %s finished. State %s, exit code %d. "+
-		"Report the result to the user. Do not run the job again.",
-		job.ID, job.Result.State, job.Result.ExitCode)
-	params := map[string]any{
-		"threadId": thread, "clientUserMessageId": messageID,
-		"input": []map[string]string{{"type": "text", "text": text}},
-	}
-	raw, err := s.request("thread/queue/add", params)
-	if err != nil {
-		return err
-	}
-	var response map[string]queueReceipt
-	if json.Unmarshal(raw, &response) != nil {
-		return errors.New("invalid queue response")
-	}
-	receipt := response["queuedSubmission"]
-	if receipt.ID == "" || receipt.MessageID != messageID {
-		return errors.New("missing or mismatched queue receipt")
-	}
-	return nil
 }

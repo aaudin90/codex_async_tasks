@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/aaudin90/codex_async_tasks/internal/jobs"
@@ -15,9 +16,10 @@ import (
 
 type Client struct {
 	NewServer func(context.Context) *exec.Cmd
+	queues    sync.Map
 }
 
-func (c Client) ReadDirectory(ctx context.Context, thread string) (string, error) {
+func (c *Client) ReadDirectory(ctx context.Context, thread string) (string, error) {
 	var directory string
 	err := c.withSession(ctx, func(s *session) error {
 		info, err := s.readThread(thread)
@@ -37,13 +39,21 @@ func (c Client) ReadDirectory(ctx context.Context, thread string) (string, error
 	return directory, nil
 }
 
-func (c Client) EnqueueResult(ctx context.Context, thread string, job jobs.Job) error {
+func (c *Client) EnqueueResult(ctx context.Context, thread string, job jobs.Job) error {
+	value, _ := c.queues.LoadOrStore(thread, &threadQueue{})
+	queue := value.(*threadQueue)
+	queue.mutex.Lock()
+	defer queue.mutex.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return c.withSession(ctx, func(s *session) error {
-		return s.enqueueResult(thread, job, uuid.NewString())
+		return queue.notify(s, thread, job, uuid.NewString())
 	})
 }
 
-func (c Client) withSession(parent context.Context, action func(*session) error) error {
+func (c *Client) withSession(parent context.Context, action func(*session) error) error {
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	return runSession(c.NewServer(ctx), action)

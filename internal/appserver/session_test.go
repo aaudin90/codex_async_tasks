@@ -10,11 +10,11 @@ import (
 	"github.com/aaudin90/codex_async_tasks/internal/jobs"
 )
 
-func TestEnqueueResult_ValidReceipt_SendsOnlyStatusToOrigin(t *testing.T) {
+func TestEnqueueResults_ValidReceipt_SendsOnlyStatusToOrigin(t *testing.T) {
 	response := `{"id":1,"result":{"queuedSubmission":{"id":"queue-id","clientUserMessageId":"job-id"}}}`
 	server, requests := testSession(response)
 	job := jobs.Job{ID: "00001abc", Result: jobs.Result{State: jobs.Failed, ExitCode: 7, Output: "private-output"}}
-	if err := server.enqueueResult("origin", job, "job-id"); err != nil {
+	if _, err := server.enqueueResults("origin", []jobs.Job{job}, "job-id"); err != nil {
 		t.Fatal(err)
 	}
 	var message map[string]any
@@ -31,7 +31,7 @@ func TestEnqueueResult_ValidReceipt_SendsOnlyStatusToOrigin(t *testing.T) {
 	}
 }
 
-func TestEnqueueResult_UnconfirmedReceipt_FailsWithoutRetry(t *testing.T) {
+func TestEnqueueResults_UnconfirmedReceipt_FailsWithoutRetry(t *testing.T) {
 	for _, reply := range []string{
 		`{"id":1,"error":{"code":-1}}`,
 		`{"id":1,"result":{"queuedSubmission":{"id":"queue-id","clientUserMessageId":"another"}}}`,
@@ -39,7 +39,7 @@ func TestEnqueueResult_UnconfirmedReceipt_FailsWithoutRetry(t *testing.T) {
 		"",
 	} {
 		server, requests := testSession(reply)
-		if err := server.enqueueResult("origin", jobs.Job{ID: "00001abc"}, "job-id"); err == nil {
+		if _, err := server.enqueueResults("origin", []jobs.Job{{ID: "00001abc"}}, "job-id"); err == nil {
 			t.Fatal("accepted invalid receipt")
 		}
 		if bytes.Count(requests.Bytes(), []byte("\n")) != 1 {

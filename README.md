@@ -35,12 +35,16 @@ States are `running`, `canceling`, `finished`, `failed`, `timed_out`, `canceled`
 Codex thread -- start_job + _meta.threadId --> MCP server -- /bin/bash -c --> job
              <-- job ID -------------------     |                             |
                                                 |<----- status and exit code -+
-same thread  <-- thread/queue/add ------------- App Server
+same thread  <-- thread/queue/add or update --- App Server
 ```
 
 The stdio server reads the caller's trusted `_meta.threadId`. It uses `thread/read` for the working directory and checks `thread/queue/list` before launch. The command starts in `thread.cwd`, which can be a subdirectory of a repository. The server inherits its environment from Codex and passes it to Bash. Use `env_vars` in the MCP configuration for additional environment names. A one-off nonsecret override such as `CGO_ENABLED=0 go test ./...` affects only that invocation.
 
-After the command exits, a short-lived Codex App Server queues a message with the job ID, state and exit code. It does not include the command or its output. A separate UUID identifies the queue submission. Delivery moves from `pending` to `accepted` or `unconfirmed`. Acceptance confirms a queue receipt. It does not guarantee the model has processed the message. Check `get_job` if delivery is unconfirmed. The service does not retry an ambiguous submission.
+Each MCP process sends the first result immediately. When another job finishes in that thread, the server looks for its last notification using the queue ID and client message ID from the receipt. If the original text is still pending and unchanged, the server appends the new status using `thread/queue/update`. It sends a new message if the previous one was edited, removed or already dispatched. A new MCP process starts with a new notification.
+
+Updates are serialized per thread in the same process. Codex replaces the entire message without a revision check. An edit or dispatch racing with the update can still conflict. The service does not repeat a write after an ambiguous response.
+
+A short-lived Codex App Server queues one message listing each job ID, state and exit code. The separate server cannot steer the active turn owned by the desktop session. A queued message waits for an idle thread unless the user steers it. It does not include the command or its output. A separate UUID identifies the queue submission. Delivery moves from `pending` to `accepted` or `unconfirmed`. Acceptance confirms a queue receipt. It does not guarantee the model has processed the message. Check `get_job` if delivery is unconfirmed.
 
 Codex checks the external queue periodically. A busy thread can process the notification later and an unloaded thread may need to be reopened. A queued message can start a new model turn and consume tokens. Use saved, non-archived, top-level threads. Keep the MCP connection open. On SIGTERM, interrupt or transport shutdown, the server flushes active logs before canceling command groups. It waits for their final results. After restart, use `get_job` or `get_job_logs` with the original ID in the same thread. Active lists, cancellation and `latest_job` are local to the running server.
 
