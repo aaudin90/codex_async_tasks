@@ -50,7 +50,7 @@ func serveJobs(launcher appserver.Launcher, timeout time.Duration, logs *logfile
 	ctx, cancel := context.WithCancel(context.Background())
 	runner := command.Runner{Timeout: timeout}
 	sources := jobs.JobSources{Logs: logs, Now: time.Now, DrawID: entropy.DrawJobID}
-	useCase := jobs.NewJobUseCase(ctx, runner, appserver.Client{NewServer: launcher.NewServer}, sources)
+	useCase := jobs.NewJobUseCase(ctx, runner, &appserver.Client{NewServer: launcher.NewServer}, sources)
 	controller := endpoint.Controller{JobUseCase: useCase}
 	err := controller.Server().Run(signals, &mcp.StdioTransport{})
 	checkpointErr := useCase.Checkpoint()
